@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>Feeltr</title>
+  <script src="https://code.jquery.com/jquery-3.7.1.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/pose@0.8/dist/teachablemachine-pose.min.js"></script>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      background: #ffffff;
+    }
+
+    .iphone-screen {
+      position: relative;
+      width: 393px;
+      height: 853px;
+      border-radius: 27px;
+      overflow: hidden;
+      background: url("https://i.postimg.cc/RZjVnrGP/image.png") no-repeat center center;
+      background-size: cover;
+    }
+
+    .camera-circle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 370px;
+      height: 380px;
+      border-radius: 50%;
+      overflow: hidden;
+      box-shadow: 0 0 15px rgba(0,0,0,0.3);
+      z-index: 1;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 50%;
+    }
+
+    .recognition-status {
+      position: absolute;
+      bottom: 130px;
+      width: 100%;
+      text-align: center;
+      font-size: 18px;
+      color: #309F7D;
+      font-weight: 500;
+      z-index: 2;
+      transition: opacity 0.5s ease;
+    }
+
+    .progress-bar-container {
+      width: 274px;
+      height: 13px;
+      background-color: #B1E7D6;
+      border-radius: 15px;
+      margin: 10px auto 0;
+      overflow: hidden;
+    }
+
+    .progress-bar {
+      width: 0%;
+      height: 100%;
+      background: #2FA782;
+      border-radius: 15px;
+      animation: load 7.5s ease-in-out forwards;
+    }
+
+    @keyframes load {
+      0% { width: 0%; }
+      100% { width: 100%; }
+    }
+
+    /* 결과 텍스트 애니메이션 */
+    .live-result {
+      position: absolute;
+      bottom: 150px;
+      width: 100%;
+      text-align: center;
+      font-size: 18px;
+      -font-weight: bold;
+      color: #309F7D;
+      opacity: 0;
+      transform: translateY(50px);
+      animation: slideUp 2s ease forwards;
+      z-index: 3;
+    }
+
+    @keyframes slideUp {
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="iphone-screen">
+    <div class="camera-circle">
+      <canvas id="canvas"></canvas>
+    </div>
+
+    <!-- 진행 중 상태 -->
+    <div class="recognition-status" id="recognition-status">
+      <p id="status-text">기분 인식 중...</p>
+      <div class="progress-bar-container">
+        <div class="progress-bar"></div>
+      </div>
+    </div>
+
+    <!-- 결과 출력 영역 -->
+    <div id="live-result-container"></div>
+  </div>
+
+  <script>
+    const URL = "https://teachablemachine.withgoogle.com/models/0bLfmhWKW/";
+    let model, webcam, ctx, maxPredictions;
+    let previousClass = "";
+    let showResult = false; // ✅ 결과 표시 시작 여부
+
+    async function init() {
+      const modelURL = URL + "model.json";
+      const metadataURL = URL + "metadata.json";
+
+      model = await tmPose.load(modelURL, metadataURL);
+      maxPredictions = model.getTotalClasses();
+
+      const size = 370;
+      const flip = true;
+      webcam = new tmPose.Webcam(size, size, flip);
+      await webcam.setup();
+      await webcam.play();
+      window.requestAnimationFrame(loop);
+
+      const canvas = document.getElementById("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      ctx = canvas.getContext("2d");
+    }
+
+    async function loop(timestamp) {
+      webcam.update();
+      await predict();
+      window.requestAnimationFrame(loop);
+    }
+
+    async function predict() {
+      const { pose, posenetOutput } = await model.estimatePose(webcam.canvas);
+      const prediction = await model.predict(posenetOutput);
+
+      let maxClass = prediction.reduce((prev, curr) =>
+        prev.probability > curr.probability ? prev : curr
+      );
+
+      if (showResult && maxClass.probability > 0.8) {
+        if (maxClass.className !== previousClass) {
+          previousClass = maxClass.className;
+          showLiveResult(maxClass.className);
+        }
+      }
+
+      drawPose(pose);
+    }
+
+    function drawPose(pose) {
+      if (webcam.canvas) {
+        ctx.drawImage(webcam.canvas, 0, 0);
+        if (pose) {
+          const minPartConfidence = 0.5;
+          tmPose.drawKeypoints(pose.keypoints, minPartConfidence, ctx);
+          tmPose.drawSkeleton(pose.keypoints, minPartConfidence, ctx);
+        }
+      }
+    }
+
+    function showLiveResult(text) {
+      const container = document.getElementById("live-result-container");
+      container.innerHTML = ""; // 이전 결과 제거
+
+      const result = document.createElement("div");
+      result.className = "live-result";
+      result.textContent = text;
+
+      container.appendChild(result);
+    }
+
+    // ✅ 프로그레스 바 종료 후 결과 표시 시작
+    setTimeout(() => {
+      const status = document.getElementById("recognition-status");
+      status.style.opacity = 0;
+      setTimeout(() => {
+        status.style.display = "none";
+        showResult = true; // 결과 출력 시작
+      }, 500);
+    }, 7500);
+
+    // 시작
+    init();
+  </script>
+</body>
+</html>
+
+
